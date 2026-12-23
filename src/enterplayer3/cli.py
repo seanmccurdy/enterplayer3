@@ -73,6 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     p_onboard.add_argument("game_name")
     p_onboard.add_argument("--out-dir", default=".")
 
+    sub.add_parser("setup", help="Print ready-to-paste MCP & Agent Skill setup for Claude Code, Cursor, Antigravity, and Codex")
     sub.add_parser("mcp", help="Start the stdio MCP server for AI coding agents")
 
     args = parser.parse_args(argv)
@@ -93,6 +94,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "onboard":
         path = scaffold_game_adapter(args.game_name, args.out_dir)
         print(json.dumps({"scaffolded": path}, indent=2))
+        return 0
+    if args.cmd == "setup":
+        cfg = {
+            "mcpServers": {
+                "enterplayer3": {
+                    "command": "enterplayer3-mcp",
+                }
+            },
+            "skill_path": "skills/enterplayer3/SKILL.md",
+            "quick_test": "p3 match othello gsa-moe baseline --pairs 4",
+        }
+        print(json.dumps(cfg, indent=2))
         return 0
     if args.cmd == "mcp":
         run_stdio_mcp()

@@ -1,36 +1,97 @@
-# EnterPlayer3 — Drop a 122 KB Unified AI Into Any Game (V4b `GSA-MoE` + CLI + MCP)
+<div align="center">
 
-**A local, CPU-only, game-agnostic AI agent lab, CLI, and MCP server for onboarding, playing, and honestly benchmarking agents across diverse game genres.**
+# EnterPlayer3
 
-Inspired by [`morluto/rea`](https://github.com/morluto/rea)'s local CLI + MCP ergonomics for coding agents, **Playlab** gives both humans and AI agents a zero-bloat local harness to:
-1. Run one **single, unchanged game-agnostic neural-search architecture (`V4b GSA-MoE`, ~122 KB weights, <90 ms p95 on CPU)** across radically different game genres.
-2. Scaffold new game adapters in ~30 lines (`p3 onboard my_game`).
-3. Run paired matches and **objective external strength audits** (raw Hanabi `/25` + C++17 Depth-6 Othello Boss) locally over CLI or MCP.
+### Drop a 122 KB unified AI into any game.
+
+*One game-agnostic neural-search brain (`V4b GSA-MoE`), local CLI (`p3`), zero-dependency MCP server, and Agent Skill — CPU-only, `<90 ms` p95, zero game-specific logic in the core.*
+
+[![Release](https://img.shields.io/github/v/release/seanmccurdy/enterplayer3?style=flat-square&color=f97316)](https://github.com/seanmccurdy/enterplayer3/releases)
+[![Weights: 122 KB](https://img.shields.io/badge/weights-122%20KB-8b5cf6?style=flat-square)](#curated-shipped-roster-245-kb-total-weights)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab?style=flat-square)](pyproject.toml)
+[![MCP Ready](https://img.shields.io/badge/MCP-stdio%20server-10b981?style=flat-square)](#agent-skill--mcp)
+[![Stars](https://img.shields.io/github/stars/seanmccurdy/enterplayer3?style=flat-square)](https://github.com/seanmccurdy/enterplayer3/stargazers)
+
+[What It Does](#what-it-does) · [Getting Started](#getting-started) · [Agent Skill & MCP](#agent-skill--mcp) · [Showcases](#showcases) · [How It Can Be Used](#how-it-can-be-used) · [Benchmarks](#benchmarks--credibility-audit) · [Disclaimer](#disclaimer)
+
+</div>
 
 ---
 
-## Quickstart
+## What It Does
+
+Most game-playing AIs are either **single-game specialists** (Stockfish, KataGo) or **heavyweight GPU research stacks**. **EnterPlayer3** takes a different approach:
+
+- **One unchanged 122 KB architecture (`V4b GSA-MoE`)** plays radically different game genres — deterministic perfect-info, imperfect-info/bluffing, stochastic dice, multi-turn resource planning, simultaneous spatial grids, and pure cooperative games — using **zero game names or game-specific branches** in the core.
+- **CPU-only, `<100 ms` p95**: Pure NumPy inference + optional 4.6 KB auto-compiling C++17 bitboard accelerator (with pure-Python fallback). No PyTorch, no GPU, no cloud API keys.
+- **Built for both humans and AI coding agents**: Ships with a fast CLI (`enterplayer3` / `p3`), a zero-dependency stdio **MCP server** (`enterplayer3-mcp`), and a native **Agent Skill** ([`skills/enterplayer3/SKILL.md`](skills/enterplayer3/SKILL.md)) so Claude Code, Cursor, Antigravity, or Codex can onboard new games, run side-swapped paired matches, and audit objective strength locally.
+
+### Architecture at a Glance (`src/enterplayer3/arch/gsa_moe.py`)
+
+```text
+Any Game Adapter (K legal moves × 32 features + 6 global context scalars)
+        │
+        ▼
+  [1] 16-unit GRU History Encoder (Truncated BPTT)
+  [2] DreamerV3 symlog(x) Scaling + RMSNorm
+  [3] Permutation-Invariant Action-Set Self-Attention (K × K)
+  [4] Top-2 Sparse 4-Expert MoE Trunk (eliminates cross-game interference)
+  [5] Policy Residual Head + 21-Bin Two-Hot Distributional Critic (E[V], Var[V])
+  [6] Q-Dominant Fixed-Gumbel Sequential Halving (or PUCT) under ms budget
+```
+
+---
+
+## Getting Started
+
+### 1. Install (One Command)
 
 ```bash
-pip install -e .
+pip install git+https://github.com/seanmccurdy/enterplayer3.git
+```
 
-# List bundled multi-genre games & curated agents
+Or for local development:
+
+```bash
+git clone https://github.com/seanmccurdy/enterplayer3.git
+cd enterplayer3
+pip install -e ".[dev]"
+pytest -q
+```
+
+### 2. Play & Benchmark Immediately
+
+```bash
+# See all 6 bundled multi-genre games and curated agents
 p3 games
 p3 agents
 
 # Run a side-swapped paired match (Othello, Backgammon, Battlesnake, Splendor, Hanabi, Gwent)
 p3 match othello gsa-moe baseline --pairs 4
 
-# Run the Benchmark Credibility Audit (raw Hanabi /25 + C++17 D6 Othello Boss)
+# Run the objective Benchmark Credibility Audit (raw Hanabi /25 + C++17 D6 Othello Boss)
 p3 audit --agents baseline gsa-moe gsa-moe-soup
 
-# Scaffold a new game adapter for V4b GSA-MoE
+# Scaffold a new adapter for YOUR game in ~30 lines
 p3 onboard connect4
 ```
 
-### MCP Server Integration (Claude Code, Cursor, Antigravity, Codex)
+---
 
-Expose `list_games`, `list_agents`, `run_match`, and `run_benchmark_audit` directly to any coding agent over stdio MCP:
+## Agent Skill & MCP
+
+EnterPlayer3 is designed to plug directly into AI coding agents (Claude Code, Cursor, Antigravity, Codex).
+
+### Quick Setup
+
+```bash
+p3 setup
+```
+
+### MCP Server Config
+
+Add `enterplayer3-mcp` to your agent's MCP configuration:
 
 ```json
 {
@@ -42,47 +103,110 @@ Expose `list_games`, `list_agents`, `run_match`, and `run_benchmark_audit` direc
 }
 ```
 
+| MCP Tool | What It Returns |
+|:---|:---|
+| `list_games` | All bundled multi-genre games |
+| `list_agents` | Curated V4b `GSA-MoE` agents & built-in baselines |
+| `run_match` | Side-swapped W-D-L, score %, Elo delta, and `p95` latency (ms) |
+| `run_benchmark_audit` | Objective raw Hanabi `/25` score + win rate vs. C++17 Depth-6 Othello Boss |
+
+### Bundled Agent Skill
+
+Point your agent to [`skills/enterplayer3/SKILL.md`](skills/enterplayer3/SKILL.md) to give it the full game-onboarding, paired-evaluation, and benchmarking playbook.
+
 ---
 
-## Curated Shipped Roster
+## Showcases
 
-Rather than shipping dozens of experimental checkpoints, EnterPlayer3 ships a minimal, purposeful roster (total model weight footprint: **245 KB**):
+### Showcase 1: Instant Paired Match (`gsa-moe` vs. `oth_alphabeta`)
+
+```bash
+$ p3 match othello gsa-moe baseline --pairs 2
+```
+
+```json
+{
+  "game": "othello",
+  "agent_a": "gsa-moe",
+  "agent_b": "baseline",
+  "games": 4,
+  "wins": 4,
+  "draws": 0,
+  "losses": 0,
+  "score_pct": 100.0,
+  "elo_delta": 798.3,
+  "p95_a_ms": 20.88,
+  "p95_b_ms": 88.63
+}
+```
+
+### Showcase 2: Beating a C++17 Depth-6 Othello Boss (Objective Audit)
+
+```bash
+$ p3 audit --agents baseline gsa-moe gsa-moe-soup
+```
+
+- `baseline` (`oth_alphabeta`): **0.0%** vs. C++17 D6 Boss
+- `gsa-moe` (`122 KB` single checkpoint): **41.7%** vs. C++17 D6 Boss
+- `gsa-moe-soup` (`123 KB` 2-way model soup): **54.2%** vs. C++17 D6 Boss *(outright winning score)*
+
+### Showcase 3: Onboarding Any New Game in ~30 Lines
+
+```bash
+$ p3 onboard my_card_game
+# -> writes adapter_my_card_game.py
+```
+
+Implement just 3 lightweight hooks (`bases`, `extras[12]`, `ctx6[6]`, and `reply_fn(idx, sim_i) -> float`) and your game immediately inherits GRU memory, Action-Set Self-Attention, Sparse MoE routing, and Q-Dominant Gumbel Sequential Halving. See [docs/ONBOARDING_GAMES.md](docs/ONBOARDING_GAMES.md).
+
+---
+
+## How It Can Be Used
+
+1. **Drop-in AI Opponent for Indie & Homebrew Games**: Plug `gsa-moe` into any turn-based, card, tactics, or grid game with a single Python adapter — `<100 ms` per turn on CPU, `122 KB` weights.
+2. **Coding-Agent Playtesting & Hill-Climbing**: Connect `enterplayer3-mcp` + `skills/enterplayer3/SKILL.md` to Claude Code, Cursor, or Antigravity so your agent can build a game, generate an adapter, run paired matches, and verify win rates and latency automatically.
+3. **Zero-Bloat Multi-Game Benchmark Harness**: Test your own search/RL bots against `gsa-moe`, `gsa-moe-soup`, and built-in heuristics across 6 distinct genres in seconds.
+4. **Compact RL / Search Architecture Research**: Study how Gumbel Sequential Halving, Action-Set Self-Attention, DreamerV3 `symlog` distributional critics, and Sparse MoE interact without needing a GPU cluster.
+
+---
+
+## Curated Shipped Roster (`245 KB` Total Weights)
 
 | Agent | Weights | Architecture | 10-Game Mean Elo | Peak p95 | Role |
 |:---|---:|:---|---:|---:|:---|
-| **`gsa-moe`** *(default)* | 122 KB | **V4b Fixed-Gumbel + Action-Set Attention + `symlog` Two-Hot Critic + Top-2 Sparse MoE + BPTT GRU** (`Sol110C`) | **1659.5** (`#1`) | **85.9 ms** | Single-checkpoint flagship across all 10 games |
-| **`gsa-moe-soup`** | 123 KB | **V4b 2-Way Model Soup + PUCT** (`Sol110D`) | **1658.9** (`#2`) | 105.5 ms | Tactical/spatial specialist; beats C++17 D6 Othello Boss (`54.2%`) |
-| **`baseline`** | 0 KB | Game-specific built-in heuristics (`oth_alphabeta`, `hn_smartbot`, `bg_prime`, `bs_voronoi`, `sp_planner`, `Gw_Tempo`) | — | <25 ms | Zero-weight benchmark floor |
-| **`random`** | 0 KB | Uniform legal-move baseline | — | <1 ms | Sanity check |
+| **`gsa-moe`** *(flagship)* | 122 KB | **V4b Fixed-Gumbel + Action-Set Attention + `symlog` Two-Hot + Top-2 MoE + BPTT GRU** | **1659.5** (`#1`) | **85.9 ms** | Default single-checkpoint generalist |
+| **`gsa-moe-soup`** | 123 KB | **V4b 2-Way Model Soup + PUCT** | **1658.9** (`#2`) | 105.5 ms | Tactical/spatial specialist (`54.2%` vs. C++ D6 Boss) |
+| **`baseline`** | 0 KB | Built-in per-game heuristics (`oth_alphabeta`, `hn_smartbot`, `bg_prime`, `bs_voronoi`, `sp_planner`, `Gw_Tempo`) | — | <25 ms | Zero-weight floor |
+| **`random`** | 0 KB | Uniform random legal-move player | — | <1 ms | Sanity baseline |
 
 ---
 
-## 10-Game Research Results & Benchmark Credibility Audit
+## Benchmarks & Credibility Audit
 
-In the full 10-game Playlab campaign (59 full-coverage players across Chess, Go 9×9, Pokémon Showdown, HUNL Poker, Backgammon, Battlesnake, Splendor, Hanabi 2P, Othello 8×8, and 3-Round Battler), **V4b swept `#1`–`#5` Overall** (+52.8 Elo above V3 MoE):
+Evaluated across a 110-round, 10-game cross-game campaign (59 full-coverage players across Chess, Go 9×9, Pokémon Showdown, HUNL Poker, Backgammon, Battlesnake, Splendor, Hanabi 2P, Othello 8×8, and 3-Round Battler):
 
-### Objective Strength Audit (Independent of Internal Elo)
-
-| Agent | Hanabi 2P Raw Score (`/25`) | Hanabi Max | Othello Win Rate vs. C++17 Depth-6 Boss |
+| Agent | Hanabi 2P Raw Score (`/25`) | Hanabi Max | Othello vs. C++17 D6 Boss |
 |:---|---:|---:|---:|
 | `baseline` (`hn_smartbot` / `oth_alphabeta`) | 16.45 / 25 | 21 | 0.0% |
 | V3 MoE (`Sol106A`, pre-V4 `#1`) | 16.80 / 25 | 21 | 8.3% |
-| **`gsa-moe`** (`Sol110C`, `#1` Overall) | 16.35 / 25 | 21 | **41.7%** |
-| **`gsa-moe-soup`** (`Sol110D`, `#2` Overall) | 16.15 / 25 | 21 | **54.2%** |
+| **`gsa-moe`** (`#1` Overall) | 16.35 / 25 | 21 | **41.7%** |
+| **`gsa-moe-soup`** (`#2` Overall) | 16.15 / 25 | 21 | **54.2%** |
 
-### Honest Remaining Limits
-- **External Superhuman Engines**: In Chess (`SF19 L20`, 2108) and Go (`KataGo 8-visits`, 2620), a compact `<100 ms` CPU-only unified network remains `−267` and `−724` Elo behind specialized grandmaster engines (and `−57` Elo behind `Foul Play 100 ms` in Pokémon).
-- **Hanabi Ceiling**: Reactive scoring reaches `~16.4–16.95 / 25`; reaching `23–24 / 25` requires explicit public-belief-state / convention learning.
-- **Discrete-Action Focus**: Bundled games are turn-based/simultaneous strategy, card, imperfect-info, and grid games; real-time pixel/Gymnasium adapters are not bundled in `v0.1`.
+### Honest Remaining Limitations
+- **Superhuman External Engines**: On Chess (`SF19 L20`, 2108) and Go 9×9 (`KataGo 8-visits`, 2620), a compact `<100 ms` CPU-only unified network remains `−267` and `−724` Elo behind specialized grandmaster engines (and `−57` Elo behind `Foul Play 100 ms` in Pokémon Showdown).
+- **Hanabi Ceiling**: Reactive move scoring reaches `~16.4–16.95 / 25`; reaching `23–24 / 25` requires explicit public-belief-state / convention learning.
+- **Discrete-Action Scope in `v0.1.0`**: Bundled games are discrete-action turn-based or simultaneous-turn games. Real-time pixel / Gymnasium adapters are planned for a future release.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/ABLATIONS.md](docs/ABLATIONS.md) for the full technical write-up.
 
 ---
 
-## Documentation
+## Disclaimer
 
-- [Architecture Deep Dive (`V4b GSA-MoE`)](docs/ARCHITECTURE.md)
-- [Scientific Ablations (`V1 → V4b` & Gumbel Post-Mortem)](docs/ABLATIONS.md)
-- [Onboarding a New Game](docs/ONBOARDING_GAMES.md)
+EnterPlayer3 is an open-source research and development toolkit intended for **local AI experimentation, benchmarking, and game development**. It runs 100% locally with no telemetry or external network calls. Do not use EnterPlayer3 to gain unfair advantages on online multiplayer platforms or violate any third-party game's Terms of Service. See [SECURITY.md](SECURITY.md).
 
-## License
+## Contributing & License
 
-MIT — see [LICENSE](LICENSE).
+Contributions (especially new game adapters and objective benchmark bosses) are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md) and [CHANGELOG.md](CHANGELOG.md).
+
+Licensed under the [MIT License](LICENSE).
