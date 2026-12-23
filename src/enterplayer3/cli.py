@@ -1,0 +1,104 @@
+"""EnterPlayer3 CLI — Play Anything (modeled on morluto/rea's clean CLI + MCP workflow)."""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from enterplayer3.agents import AGENT_CATALOG
+from enterplayer3.arena import run_paired_match
+from enterplayer3.audit import run_benchmark_audit
+from enterplayer3.games import GAMES
+from enterplayer3.mcp_server import run_stdio_mcp
+
+ADAPTER_TEMPLATE = '''"""Game adapter template for `{game_name}` -> Playlab V4b GSA-MoE."""
+from __future__ import annotations
+
+import math
+from enterplayer3.arch.gsa_moe import GSAMoEAgent, load_weights
+
+
+def make_{game_name}_agent(preset: str = "flagship", budget_ms: float = 16.0):
+    core = GSAMoEAgent(load_weights(preset), use_gumbel=(preset == "flagship"))
+
+    def act(obs: dict) -> int:
+        legal_moves = obs["moves"]
+        if len(legal_moves) <= 1:
+            return 0
+        # 1. Provide fast 1-ply base scores & 12-dim game features per legal action
+        bases = [0.0 for _ in legal_moves]
+        extras = [[0.0] * 12 for _ in legal_moves]
+        # 2. Provide 6-dim global state context (fed into the BPTT GRU + MoE router)
+        ctx6 = [0.0] * 6
+
+        # 3. Provide a 1-step or shallow simulator reply_fn(action_idx, sim_i) -> float in [-1, 1]
+        def reply_fn(idx: int, sim_i: int) -> float:
+            return math.tanh(bases[idx])
+
+        chosen, _pi, _val = core.choose(bases, extras, ctx6, reply_fn, budget_ms=budget_ms)
+        return chosen
+
+    return act
+'''
+
+
+def scaffold_game_adapter(game_name: str, out_dir: str = ".") -> str:
+    clean = "".join(c if c.isalnum() or c == "_" else "_" for c in game_name.lower()).strip("_") or "custom_game"
+    target = Path(out_dir) / f"adapter_{clean}.py"
+    target.write_text(ADAPTER_TEMPLATE.format(game_name=clean))
+    return str(target.resolve())
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="enterplayer3", description="EnterPlayer3 — Unified Game-Agnostic Agent Lab (V4b GSA-MoE + CLI + MCP)")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("games", help="List all bundled games")
+    sub.add_parser("agents", help="List curated agents and baselines")
+
+    p_match = sub.add_parser("match", help="Run a side-swapped paired match between two agents")
+    p_match.add_argument("game", choices=sorted(GAMES))
+    p_match.add_argument("agent_a")
+    p_match.add_argument("agent_b")
+    p_match.add_argument("--pairs", type=int, default=6)
+    p_match.add_argument("--seed", type=int, default=1000)
+    p_match.add_argument("--budget-ms", type=float, default=16.0)
+
+    p_audit = sub.add_parser("audit", help="Run the Benchmark Credibility Audit (Hanabi /25 + C++17 D6 Othello Boss)")
+    p_audit.add_argument("--agents", nargs="+", default=["baseline", "gsa-moe", "gsa-moe-soup"])
+    p_audit.add_argument("--hanabi-games", type=int, default=10)
+    p_audit.add_argument("--othello-pairs", type=int, default=6)
+
+    p_onboard = sub.add_parser("onboard", help="Scaffold a new game adapter for V4b GSA-MoE")
+    p_onboard.add_argument("game_name")
+    p_onboard.add_argument("--out-dir", default=".")
+
+    sub.add_parser("mcp", help="Start the stdio MCP server for AI coding agents")
+
+    args = parser.parse_args(argv)
+    if args.cmd == "games":
+        print(json.dumps({"games": sorted(GAMES)}, indent=2))
+        return 0
+    if args.cmd == "agents":
+        print(json.dumps(AGENT_CATALOG, indent=2))
+        return 0
+    if args.cmd == "match":
+        res = run_paired_match(args.game, args.agent_a, args.agent_b, pairs=args.pairs, seed=args.seed, budget_ms=args.budget_ms)
+        print(json.dumps(res, indent=2))
+        return 0
+    if args.cmd == "audit":
+        res = run_benchmark_audit(args.agents, n_hanabi=args.hanabi_games, n_othello_pairs=args.othello_pairs)
+        print(json.dumps(res, indent=2))
+        return 0
+    if args.cmd == "onboard":
+        path = scaffold_game_adapter(args.game_name, args.out_dir)
+        print(json.dumps({"scaffolded": path}, indent=2))
+        return 0
+    if args.cmd == "mcp":
+        run_stdio_mcp()
+        return 0
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
