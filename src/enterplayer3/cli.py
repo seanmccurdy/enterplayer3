@@ -84,10 +84,12 @@ def main(argv: list[str] | None = None) -> int:
     p_play.add_argument("--no-auto-play", action="store_true", help="Do not auto-click Play/Start buttons")
     p_play.add_argument("--screenshot", default=None, help="Optional path to save an end-of-run screenshot")
 
-    p_serve = sub.add_parser("serve", help="Run local HTTP/JSON inference server for JS/Three.js, Godot, Unity, or Rust games")
+    p_serve = sub.add_parser("serve", help="Run local HTTP/JSON inference & live-learning server for JS/Three.js, Godot, Unity, or Rust games")
     p_serve.add_argument("--host", default="127.0.0.1")
     p_serve.add_argument("--port", type=int, default=7337)
     p_serve.add_argument("--weights", default="flagship", help="Preset ('flagship'|'soup') or path to custom .npz checkpoint")
+    p_serve.add_argument("--live-learn", action="store_true", help="Enable real-time online policy updates via POST /feedback")
+    p_serve.add_argument("--lr", type=float, default=0.03, help="Online learning rate when --live-learn is enabled")
 
     sub.add_parser("setup", help="Print ready-to-paste MCP & Agent Skill setup for Claude Code, Cursor, Antigravity, and Codex")
     sub.add_parser("mcp", help="Start the stdio MCP server for AI coding agents")
@@ -124,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(res, indent=2))
         return 0
     if args.cmd == "serve":
-        serve_forever(host=args.host, port=args.port, preset_or_path=args.weights)
+        serve_forever(host=args.host, port=args.port, preset_or_path=args.weights, live_learn=args.live_learn, lr=args.lr)
         return 0
     if args.cmd == "setup":
         cfg = {

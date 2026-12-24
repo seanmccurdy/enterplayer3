@@ -67,7 +67,7 @@ def test_http_inference_hub_and_es_trainer():
     from enterplayer3.server import InferenceHub
     from enterplayer3.trainer import train_es
 
-    hub = InferenceHub("flagship")
+    hub = InferenceHub("flagship", live_learn=True)
     body = hub.choose({
         "session_id": "hero_0",
         "bases": [0.1, 0.4, -0.2],
@@ -76,6 +76,9 @@ def test_http_inference_hub_and_es_trainer():
     })
     assert 0 <= body["action"] < 3
     assert body["latency_ms"] >= 0.0
+    assert body["live_learn"] is True
+    fb = hub.feedback({"session_id": "hero_0", "reward": 1.0, "done": True})
+    assert fb["episode"] == 1 and fb["updated"] is True
     assert hub.reset("hero_0")["reset"] is True
 
     # Tiny 2-generation ES smoke test

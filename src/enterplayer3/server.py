@@ -1,14 +1,16 @@
-"""Zero-dependency local HTTP/JSON inference server (`p3 serve`).
+"""Zero-dependency local HTTP/JSON inference & live-learning server (`p3 serve`).
 
 Lets ANY game repo — JavaScript/Three.js, TypeScript, Godot, Unity C#, Rust, C++ —
-call EnterPlayer3's V4b GSA-MoE brain in <2 ms over localhost without writing Python glue.
+call EnterPlayer3's V4b GSA-MoE brain in <2 ms over localhost and learn LIVE from
+episode outcomes via `POST /feedback`!
 
 Endpoints:
-  GET  /health   -> {"status": "ok", "preset": ..., "sessions": N}
+  GET  /health   -> {"status": "ok", "preset": ..., "live_learn": bool, "sessions": N}
   POST /choose   -> {"session_id": "p1", "bases": [...], "extras": [[...12]], "ctx6": [...6]}
-                 <- {"action": int, "probs": [...], "value": float, "latency_ms": float}
+                 <- {"action": int, "probs": [...], "value": float, "latency_ms": float, "episode": int}
+  POST /feedback -> {"session_id": "p1", "reward": float, "done": true}
+                 <- {"episode": int, "reward": float, "baseline": float, "adv": float, "best_reward": float, "updated": bool}
   POST /reset    -> {"session_id": "p1"}
-  POST /feedback -> {"session_id": "p1", "reward": float}  (optional online adaptation)
 """
 from __future__ import annotations
 
@@ -20,7 +22,8 @@ from pathlib import Path
 from typing import Any
 import numpy as np
 
-from enterplayer3.arch.gsa_moe import GSAMoEAgent, load_weights
+from enterplayer3.arch.gsa_moe import EXP_HIDDEN, GRU_DIM, GSAMoEAgent, load_weights, softmax, symlog
+from enterplayer3.games.common import build_action_menu
 
 
 def load_weights_from(preset_or_path: str = "flagship") -> dict[str, np.ndarray]:
@@ -31,24 +34,69 @@ def load_weights_from(preset_or_path: str = "flagship") -> dict[str, np.ndarray]
     return load_weights(preset_or_path)
 
 
-class InferenceHub:
-    """Thread-safe multi-session V4b GSA-MoE inference hub."""
+def _forward_feats(menu: np.ndarray, ctx6: np.ndarray, h: np.ndarray, w: dict[str, np.ndarray]):
+    k = menu.shape[0]
+    m_in = symlog(menu)
+    x0 = np.concatenate([m_in, np.broadcast_to(h, (k, GRU_DIM))], axis=1)
+    rms = np.sqrt(np.mean(x0 * x0, axis=1, keepdims=True) + 1e-4)
+    xn = x0 / np.maximum(1.0, rms)
+    if k > 1:
+        q = xn @ w["att_wq"]
+        kk = xn @ w["att_wk"]
+        v = xn @ w["att_wv"]
+        sc = (q @ kk.T) / (q.shape[1] ** 0.5)
+        sc -= sc.max(axis=1, keepdims=True)
+        att = np.exp(np.clip(sc, -20.0, 0.0))
+        att /= att.sum(axis=1, keepdims=True)
+        x_att = xn + 0.35 * np.tanh((att @ v) @ w["att_wo"])
+    else:
+        x_att = xn
+    gate_in = np.concatenate([symlog(ctx6), h])
+    gates = softmax(gate_in @ w["gate_w"] + w["gate_b"], temp=1.0)
+    active_e = tuple(int(i) for i in np.argsort(-gates)[:2])
+    g_norm = float(sum(gates[e] for e in active_e))
+    a2_mix = np.zeros((k, EXP_HIDDEN), dtype=np.float64)
+    for e in active_e:
+        a1 = np.tanh(x_att @ w[f"ew1_{e}"] + w[f"eb1_{e}"])
+        a2 = np.tanh(a1 @ w[f"ew2_{e}"] + w[f"eb2_{e}"]) + 0.5 * a1
+        a2_mix += (gates[e] / max(1e-6, g_norm)) * a2
+    pol_res = a2_mix @ w["w_pol"] + m_in @ w["w_lin"]
+    return pol_res, a2_mix, m_in
 
-    def __init__(self, preset_or_path: str = "flagship") -> None:
+
+class _Session:
+    def __init__(self, weights: dict[str, np.ndarray], preset: str, live_learn: bool) -> None:
+        self.anchor = {k: v.copy() for k, v in weights.items()}
+        self.w = {k: v.copy() for k, v in weights.items()}
+        self.live_learn = live_learn
+        self.agent = GSAMoEAgent(
+            self.w,
+            use_gumbel=(preset == "flagship"),
+            use_attn=True,
+            use_symlog=True,
+            sparse_top2=True,
+            gumbel_noise=0.22 if live_learn else 0.0,
+        )
+        self.trace: list[dict] = []
+        self.episode: int = 0
+        self.baseline: float = 0.0
+        self.best_reward: float = -1e9
+
+
+class InferenceHub:
+    """Thread-safe multi-session V4b GSA-MoE inference & live-learning hub."""
+
+    def __init__(self, preset_or_path: str = "flagship", live_learn: bool = False, lr: float = 0.03) -> None:
         self.preset = preset_or_path
-        self.weights = load_weights_from(preset_or_path)
-        self.sessions: dict[str, GSAMoEAgent] = {}
+        self.live_learn = live_learn
+        self.lr = lr
+        self.base_weights = load_weights_from(preset_or_path)
+        self.sessions: dict[str, _Session] = {}
         self._lock = threading.Lock()
 
-    def _get(self, session_id: str) -> GSAMoEAgent:
+    def _get(self, session_id: str) -> _Session:
         if session_id not in self.sessions:
-            self.sessions[session_id] = GSAMoEAgent(
-                self.weights,
-                use_gumbel=(self.preset == "flagship"),
-                use_attn=True,
-                use_symlog=True,
-                sparse_top2=True,
-            )
+            self.sessions[session_id] = _Session(self.base_weights, self.preset, self.live_learn)
         return self.sessions[session_id]
 
     def choose(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -58,8 +106,14 @@ class InferenceHub:
         ctx6 = [float(x) for x in payload["ctx6"]]
         t0 = time.perf_counter()
         with self._lock:
-            agent = self._get(sid)
-            chosen, probs, val = agent.choose(bases, extras, ctx6, reply_fn=None)
+            sess = self._get(sid)
+            h_before = sess.agent.h.copy()
+            chosen, probs, val = sess.agent.choose(bases, extras, ctx6, reply_fn=None)
+            if sess.live_learn:
+                sess.trace.append({"bases": bases, "extras": extras, "ctx6": ctx6, "h": h_before, "action": int(chosen)})
+                if len(sess.trace) > 256:
+                    sess.trace = sess.trace[-256:]
+            ep = sess.episode
         ms = (time.perf_counter() - t0) * 1000.0
         return {
             "session_id": sid,
@@ -67,17 +121,82 @@ class InferenceHub:
             "probs": [round(float(x), 5) for x in probs],
             "value": round(float(val), 5),
             "latency_ms": round(ms, 3),
+            "episode": ep,
+            "live_learn": self.live_learn,
         }
+
+    def feedback(self, payload: dict[str, Any]) -> dict[str, Any]:
+        sid = str(payload.get("session_id", "default"))
+        reward = float(payload.get("reward", 0.0))
+        done = bool(payload.get("done", True))
+        with self._lock:
+            sess = self._get(sid)
+            sess.episode += 1
+            if reward > sess.best_reward:
+                sess.best_reward = reward
+            adv = reward - sess.baseline if sess.episode > 1 else reward
+            sess.baseline = 0.85 * sess.baseline + 0.15 * reward
+            updated = False
+
+            if sess.live_learn and sess.trace and abs(adv) > 1e-4:
+                # Focus credit assignment on the decisive last 64 steps before death / clear
+                recent = sess.trace[-64:]
+                g_wpol = np.zeros_like(sess.w["w_pol"])
+                g_wlin = np.zeros_like(sess.w["w_lin"])
+                n = len(recent)
+                for i, rec in enumerate(recent):
+                    bases = np.asarray(rec["bases"], dtype=np.float64)
+                    if len(bases) <= 1:
+                        continue
+                    menu = build_action_menu(rec["bases"], rec["extras"], rec["ctx6"])
+                    ctx = np.asarray(rec["ctx6"][:6], dtype=np.float64)
+                    pol_res, a2_mix, m_in = _forward_feats(menu, ctx, rec["h"], sess.w)
+                    probs = softmax(bases + 0.65 * pol_res, temp=1.0)
+                    # Exponential recency weighting so the frames right before death/clear learn fastest
+                    wt = (0.94 ** (n - 1 - i)) * adv * 0.65
+                    d_logits = -probs
+                    d_logits[rec["action"]] += 1.0
+                    d_logits *= wt
+                    g_wpol += d_logits @ a2_mix
+                    g_wlin += d_logits @ m_in
+
+                scale = self.lr / max(1.0, float(n) ** 0.5)
+                sess.w["w_pol"] += np.clip(scale * g_wpol, -0.06, 0.06) - 0.01 * self.lr * (sess.w["w_pol"] - sess.anchor["w_pol"])
+                sess.w["w_lin"] += np.clip(scale * g_wlin, -0.06, 0.06) - 0.01 * self.lr * (sess.w["w_lin"] - sess.anchor["w_lin"])
+                # Anneal exploration gently as episodes accumulate
+                sess.agent.gumbel_noise = max(0.05, 0.22 * (0.97 ** sess.episode))
+                updated = True
+
+            if done:
+                sess.trace.clear()
+                sess.agent.reset()
+
+            return {
+                "session_id": sid,
+                "episode": sess.episode,
+                "reward": round(reward, 3),
+                "baseline": round(sess.baseline, 3),
+                "adv": round(adv, 3),
+                "best_reward": round(sess.best_reward, 3),
+                "updated": updated,
+            }
 
     def reset(self, session_id: str = "default") -> dict[str, Any]:
         with self._lock:
             if session_id in self.sessions:
-                self.sessions[session_id].reset()
+                self.sessions[session_id].trace.clear()
+                self.sessions[session_id].agent.reset()
         return {"session_id": session_id, "reset": True}
 
 
-def make_server(host: str = "127.0.0.1", port: int = 7337, preset_or_path: str = "flagship") -> ThreadingHTTPServer:
-    hub = InferenceHub(preset_or_path)
+def make_server(
+    host: str = "127.0.0.1",
+    port: int = 7337,
+    preset_or_path: str = "flagship",
+    live_learn: bool = False,
+    lr: float = 0.03,
+) -> ThreadingHTTPServer:
+    hub = InferenceHub(preset_or_path, live_learn=live_learn, lr=lr)
 
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code: int, obj: dict[str, Any]) -> None:
@@ -96,7 +215,7 @@ def make_server(host: str = "127.0.0.1", port: int = 7337, preset_or_path: str =
 
         def do_GET(self) -> None:  # noqa: N802
             if self.path == "/health":
-                self._send(200, {"status": "ok", "preset": hub.preset, "sessions": len(hub.sessions)})
+                self._send(200, {"status": "ok", "preset": hub.preset, "live_learn": hub.live_learn, "sessions": len(hub.sessions)})
             else:
                 self._send(404, {"error": "not found"})
 
@@ -107,6 +226,8 @@ def make_server(host: str = "127.0.0.1", port: int = 7337, preset_or_path: str =
                 payload = json.loads(body.decode("utf-8"))
                 if self.path == "/choose":
                     self._send(200, hub.choose(payload))
+                elif self.path == "/feedback":
+                    self._send(200, hub.feedback(payload))
                 elif self.path == "/reset":
                     self._send(200, hub.reset(str(payload.get("session_id", "default"))))
                 else:
@@ -120,9 +241,15 @@ def make_server(host: str = "127.0.0.1", port: int = 7337, preset_or_path: str =
     return ThreadingHTTPServer((host, port), Handler)
 
 
-def serve_forever(host: str = "127.0.0.1", port: int = 7337, preset_or_path: str = "flagship") -> None:
-    srv = make_server(host, port, preset_or_path)
-    print(json.dumps({"listening": f"http://{host}:{port}", "preset": preset_or_path}), flush=True)
+def serve_forever(
+    host: str = "127.0.0.1",
+    port: int = 7337,
+    preset_or_path: str = "flagship",
+    live_learn: bool = False,
+    lr: float = 0.03,
+) -> None:
+    srv = make_server(host, port, preset_or_path, live_learn=live_learn, lr=lr)
+    print(json.dumps({"listening": f"http://{host}:{port}", "preset": preset_or_path, "live_learn": live_learn}), flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
