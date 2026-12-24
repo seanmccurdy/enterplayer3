@@ -138,33 +138,35 @@ class InferenceHub:
             sess.baseline = 0.85 * sess.baseline + 0.15 * reward
             updated = False
 
-            if sess.live_learn and sess.trace and abs(adv) > 1e-4:
-                # Focus credit assignment on the decisive last 64 steps before death / clear
-                recent = sess.trace[-64:]
-                g_wpol = np.zeros_like(sess.w["w_pol"])
-                g_wlin = np.zeros_like(sess.w["w_lin"])
-                n = len(recent)
-                for i, rec in enumerate(recent):
+            if sess.live_learn and sess.trace:
+                from enterplayer3.trainer import distill_v4b
+                recent = sess.trace[-96:]
+                steps = []
+                for rec in recent:
                     bases = np.asarray(rec["bases"], dtype=np.float64)
-                    if len(bases) <= 1:
-                        continue
+                    # Build improved target distribution: reinforce winning actions or steer away from fatal last-12 steps
                     menu = build_action_menu(rec["bases"], rec["extras"], rec["ctx6"])
-                    ctx = np.asarray(rec["ctx6"][:6], dtype=np.float64)
-                    pol_res, a2_mix, m_in = _forward_feats(menu, ctx, rec["h"], sess.w)
-                    probs = softmax(bases + 0.65 * pol_res, temp=1.0)
-                    # Exponential recency weighting so the frames right before death/clear learn fastest
-                    wt = (0.94 ** (n - 1 - i)) * adv * 0.65
-                    d_logits = -probs
-                    d_logits[rec["action"]] += 1.0
-                    d_logits *= wt
-                    g_wpol += d_logits @ a2_mix
-                    g_wlin += d_logits @ m_in
-
-                scale = self.lr / max(1.0, float(n) ** 0.5)
-                sess.w["w_pol"] += np.clip(scale * g_wpol, -0.06, 0.06) - 0.01 * self.lr * (sess.w["w_pol"] - sess.anchor["w_pol"])
-                sess.w["w_lin"] += np.clip(scale * g_wlin, -0.06, 0.06) - 0.01 * self.lr * (sess.w["w_lin"] - sess.anchor["w_lin"])
-                # Anneal exploration gently as episodes accumulate
-                sess.agent.gumbel_noise = max(0.05, 0.22 * (0.97 ** sess.episode))
+                    probs = softmax(bases, temp=1.0)
+                    pi = probs.copy()
+                    a = int(rec["action"])
+                    if adv >= 0.0:
+                        pi = 0.55 * probs + 0.45 * np.eye(len(bases))[a]
+                    else:
+                        pi[a] *= 0.25
+                        pi /= max(1e-8, float(pi.sum()))
+                    steps.append({"menu": menu, "ctx6": rec["ctx6"], "pi": pi})
+                z_val = float(np.clip(reward, -1.0, 1.0))
+                new_w, _ = distill_v4b(
+                    [{"steps": steps, "z": z_val}],
+                    init_w=sess.w,
+                    epochs=2,
+                    lr=self.lr,
+                    anchor_reg=0.02,
+                    seed=sess.episode + 17,
+                )
+                for k_w, v_w in new_w.items():
+                    sess.w[k_w][...] = v_w
+                sess.agent.gumbel_noise = max(0.04, 0.20 * (0.95 ** sess.episode))
                 updated = True
 
             if done:
