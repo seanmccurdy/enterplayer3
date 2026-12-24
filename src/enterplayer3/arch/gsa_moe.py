@@ -176,7 +176,7 @@ class GSAMoEAgent:
         root_bases: list[float],
         root_extras: list[list[float]],
         root_ctx6: list[float],
-        reply_fn: Callable[[int, int], float],
+        reply_fn: Callable[[int, int], float] | None = None,
         budget_ms: float = 16.0,
         top_k: int = 10,
     ) -> tuple[int, np.ndarray, float]:
@@ -194,6 +194,15 @@ class GSAMoEAgent:
         )
         priors = softmax(bases_arr + self.prior_w * pol_res, temp=1.0)
         log_priors = np.log(np.clip(priors, 1e-7, 1.0))
+
+        # Model-free reactive mode for real-time / black-box games with no forward simulator (<1 ms!)
+        if reply_fn is None:
+            if self.gumbel_noise > 0.0:
+                g = -np.log(-np.log(self.rng.uniform(1e-6, 1.0 - 1e-6, size=k))) * self.gumbel_noise
+                chosen = int(np.argmax(log_priors + g))
+            else:
+                chosen = int(np.argmax(priors))
+            return chosen, priors, float(root_v)
 
         N = np.zeros(k, dtype=np.float64)
         W = np.zeros(k, dtype=np.float64)

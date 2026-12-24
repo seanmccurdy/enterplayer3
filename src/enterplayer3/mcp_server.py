@@ -8,6 +8,7 @@ from enterplayer3 import __version__
 from enterplayer3.agents import AGENT_CATALOG
 from enterplayer3.arena import run_paired_match
 from enterplayer3.audit import run_benchmark_audit
+from enterplayer3.browser_bridge import play_browser_game
 from enterplayer3.games import GAMES
 
 TOOLS = [
@@ -47,6 +48,21 @@ TOOLS = [
                 "hanabi_games": {"type": "integer", "default": 10},
                 "othello_pairs": {"type": "integer", "default": 6},
             },
+        },
+    },
+    {
+        "name": "play_browser_game",
+        "description": "Drop EnterPlayer3 V4b GSA-MoE into a live HTML5/Three.js browser game URL via Playwright (uses window.__enterplayer3__ SDK hook if present, otherwise black-box canvas vision + WASD/mouse/ability controls).",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "url": {"type": "string"},
+                "seconds": {"type": "number", "default": 15.0},
+                "hz": {"type": "number", "default": 8.0},
+                "preset": {"type": "string", "enum": ["flagship", "soup"], "default": "flagship"},
+                "headless": {"type": "boolean", "default": True},
+            },
+            "required": ["url"],
         },
     },
 ]
@@ -91,6 +107,14 @@ def handle_request(req: dict) -> dict | None:
                     args.get("agents"),
                     n_hanabi=int(args.get("hanabi_games", 10)),
                     n_othello_pairs=int(args.get("othello_pairs", 6)),
+                )
+            elif name == "play_browser_game":
+                payload = play_browser_game(
+                    args["url"],
+                    seconds=float(args.get("seconds", 15.0)),
+                    hz=float(args.get("hz", 8.0)),
+                    preset=str(args.get("preset", "flagship")),
+                    headless=bool(args.get("headless", True)),
                 )
             else:
                 raise ValueError(f"Unknown tool: {name}")

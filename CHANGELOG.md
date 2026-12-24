@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.2.0] — 2026-12-23
+
+### Added
+- **Model-Free Reactive Mode (`reply_fn=None`)** in `src/enterplayer3/arch/gsa_moe.py`: runs GRU + Action-Set Self-Attention + Top-2 Sparse MoE policy directly in `<1 ms` for live real-time games without a cloneable forward simulator.
+- **Pure-NumPy Visual Frame Encoder (`src/enterplayer3/vision.py`)**: downsamples `<canvas>` / PNG frames to `16×16` RGB, extracts motion energy and salient target centroids, and scores 12 universal real-time macro-actions (`WASD` + mouse aim + `LMB`/`Q`/`Space`/`E`) with zero PyTorch/Pillow dependencies.
+- **Playwright Browser Bridge (`src/enterplayer3/browser_bridge.py`)**: `p3 play-url <url>` CLI command and `play_browser_game` MCP tool supporting both black-box `<canvas>` vision and an optional 10-line `window.__enterplayer3__` game-dev SDK hook.
+- **Browser Games Guide (`docs/BROWSER_GAMES.md`)** and updated test coverage for reactive vision mode and MCP tools.
+
 ## [v0.1.0] — 2026-12-23
 
 ### Added

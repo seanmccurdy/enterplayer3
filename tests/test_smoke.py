@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import json
+import numpy as np
+from enterplayer3.arch.gsa_moe import GSAMoEAgent, load_weights
 from enterplayer3.arena import run_paired_match
 from enterplayer3.audit import run_benchmark_audit
 from enterplayer3.cli import scaffold_game_adapter
 from enterplayer3.games import GAMES
 from enterplayer3.mcp_server import handle_request
+from enterplayer3.vision import MACRO_ACTIONS, FrameEncoder
 
 
 def test_all_bundled_games_with_flagship():
@@ -33,10 +36,26 @@ def test_mcp_protocol_tools():
     assert init["result"]["serverInfo"]["name"] == "enterplayer3"
     tools = handle_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
     names = {t["name"] for t in tools["result"]["tools"]}
-    assert {"list_games", "list_agents", "run_match", "run_benchmark_audit"} <= names
+    assert {"list_games", "list_agents", "run_match", "run_benchmark_audit", "play_browser_game"} <= names
     call = handle_request({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "list_games", "arguments": {}}})
     payload = json.loads(call["result"]["content"][0]["text"])
     assert len(payload["games"]) == 6
+
+
+def test_reactive_vision_mode():
+    agent = GSAMoEAgent(load_weights("flagship"))
+    enc = FrameEncoder()
+    f0 = np.zeros((16, 16, 3), dtype=np.float32)
+    f1 = np.zeros((16, 16, 3), dtype=np.float32)
+    f1[2:5, 11:14, 0] = 1.0  # bright moving target in upper-right
+    enc.encode(f0)
+    bases, extras, ctx6, (tx, ty), motion = enc.encode(f1)
+    assert len(bases) == len(MACRO_ACTIONS) == 12
+    assert motion > 0.0 and tx > 0.0 and ty < 0.0
+    chosen, probs, val = agent.choose(bases, extras, ctx6, reply_fn=None)
+    assert 0 <= chosen < 12
+    assert abs(float(probs.sum()) - 1.0) < 1e-5
+    assert -1.0 <= val <= 1.0
 
 
 def test_scaffold_adapter(tmp_path):

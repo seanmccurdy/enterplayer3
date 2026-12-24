@@ -75,6 +75,9 @@ p3 audit --agents baseline gsa-moe gsa-moe-soup
 
 # Scaffold a new adapter for YOUR game in ~30 lines
 p3 onboard connect4
+
+# Drop EnterPlayer3 into a live real-time browser game (requires pip install "enterplayer3[browser]")
+p3 play-url https://hazy-urchin-75d5.here.now/ --seconds 15 --hz 8 --headed
 ```
 
 ---
@@ -109,6 +112,7 @@ Add `enterplayer3-mcp` to your agent's MCP configuration:
 | `list_agents` | Curated V4b `GSA-MoE` agents & built-in baselines |
 | `run_match` | Side-swapped W-D-L, score %, Elo delta, and `p95` latency (ms) |
 | `run_benchmark_audit` | Objective raw Hanabi `/25` score + win rate vs. C++17 Depth-6 Othello Boss |
+| `play_browser_game` | Drop `V4b GSA-MoE` into a live HTML5/Three.js browser game URL via Playwright (auto-detects `window.__enterplayer3__` hook or uses black-box canvas vision) |
 
 ### Bundled Agent Skill
 
@@ -195,7 +199,7 @@ Evaluated across a 110-round, 10-game cross-game campaign (59 full-coverage play
 ### Honest Remaining Limitations
 - **Superhuman External Engines**: On Chess (`SF19 L20`, 2108) and Go 9×9 (`KataGo 8-visits`, 2620), a compact `<100 ms` CPU-only unified network remains `−267` and `−724` Elo behind specialized grandmaster engines (and `−57` Elo behind `Foul Play 100 ms` in Pokémon Showdown).
 - **Hanabi Ceiling**: Reactive move scoring reaches `~16.4–16.95 / 25`; reaching `23–24 / 25` requires explicit public-belief-state / convention learning.
-- **Discrete-Action Scope in `v0.1.0`**: Bundled games are discrete-action turn-based or simultaneous-turn games. Real-time pixel / Gymnasium adapters are planned for a future release.
+- **Real-Time Browser Games (`v0.2.0`)**: `p3 play-url` and the `play_browser_game` MCP tool support live HTML5/Three.js games via model-free reactive inference (`reply_fn=None`, `<1 ms` policy latency), black-box `<canvas>` vision, or the 10-line `window.__enterplayer3__` SDK hook — see [docs/BROWSER_GAMES.md](docs/BROWSER_GAMES.md). Black-box vision is an exploratory baseline; strong mastery of complex 3D games still requires online RL or structured state via `window.__enterplayer3__`.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/ABLATIONS.md](docs/ABLATIONS.md) for the full technical write-up.
 

@@ -8,6 +8,7 @@ from pathlib import Path
 from enterplayer3.agents import AGENT_CATALOG
 from enterplayer3.arena import run_paired_match
 from enterplayer3.audit import run_benchmark_audit
+from enterplayer3.browser_bridge import play_browser_game
 from enterplayer3.games import GAMES
 from enterplayer3.mcp_server import run_stdio_mcp
 
@@ -73,6 +74,15 @@ def main(argv: list[str] | None = None) -> int:
     p_onboard.add_argument("game_name")
     p_onboard.add_argument("--out-dir", default=".")
 
+    p_play = sub.add_parser("play-url", help="Drop EnterPlayer3 into a live real-time browser game via Playwright")
+    p_play.add_argument("url")
+    p_play.add_argument("--seconds", type=float, default=15.0)
+    p_play.add_argument("--hz", type=float, default=8.0)
+    p_play.add_argument("--preset", choices=["flagship", "soup"], default="flagship")
+    p_play.add_argument("--headed", action="store_true", help="Show the live Chromium window while playing")
+    p_play.add_argument("--no-auto-play", action="store_true", help="Do not auto-click Play/Start buttons")
+    p_play.add_argument("--screenshot", default=None, help="Optional path to save an end-of-run screenshot")
+
     sub.add_parser("setup", help="Print ready-to-paste MCP & Agent Skill setup for Claude Code, Cursor, Antigravity, and Codex")
     sub.add_parser("mcp", help="Start the stdio MCP server for AI coding agents")
 
@@ -94,6 +104,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "onboard":
         path = scaffold_game_adapter(args.game_name, args.out_dir)
         print(json.dumps({"scaffolded": path}, indent=2))
+        return 0
+    if args.cmd == "play-url":
+        res = play_browser_game(
+            args.url,
+            seconds=args.seconds,
+            hz=args.hz,
+            preset=args.preset,
+            headless=not args.headed,
+            auto_click_play=not args.no_auto_play,
+            screenshot_out=args.screenshot,
+        )
+        print(json.dumps(res, indent=2))
         return 0
     if args.cmd == "setup":
         cfg = {

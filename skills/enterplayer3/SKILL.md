@@ -42,8 +42,14 @@ Edit the generated `adapter_my_game.py` to implement:
 - `ctx6`: 6 global game-state scalars (turn progress, score/resource diff, phase flags)
 - `reply_fn(idx, sim_i) -> float`: shallow lookahead/rollout value in `[-1, 1]`
 
-### 5. MCP Tools (when connected via `enterplayer3-mcp`)
+### 5. Drop Into a Live Real-Time Browser Game (`v0.2.0`)
+```bash
+p3 play-url https://hazy-urchin-75d5.here.now/ --seconds 15 --hz 8 --headed
+```
+
+### 6. MCP Tools (when connected via `enterplayer3-mcp`)
 - `list_games` — enumerate bundled games
 - `list_agents` — enumerate curated agents & baselines
 - `run_match` — run side-swapped paired matches with Elo delta and p95 latency
 - `run_benchmark_audit` — measure raw Hanabi `/25` and win rate vs C++17 D6 Othello Boss
+- `play_browser_game` — drive a live HTML5/Three.js browser game URL via Playwright (`window.__enterplayer3__` hook or black-box canvas vision)
