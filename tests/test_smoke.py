@@ -95,3 +95,18 @@ def test_full_v4b_end_to_end_training(tmp_path):
     assert stats["method"] == "v4b_end_to_end_bptt"
     assert stats["episodes"] == 2 and stats["steps"] > 0
     assert "att_wq" in w and "gru_wz" in w and "w_vdist" in w
+
+
+def test_v5_entity_attention_duration_and_gae():
+    from enterplayer3.arch.gsa_moe_v5 import GSAMoEV5Agent, HOLD_BUCKETS, compute_gae
+
+    agent = GSAMoEV5Agent()
+    entities = [
+        [1.0, 0.25, 0.0, -0.2, 0.0, 1.0, 0.0, 0.8],  # enemy ahead
+        [2.0, 0.40, 0.1, 0.0, 0.0, 0.0, 1.0, 0.9],   # pit ahead
+    ]
+    out = agent.choose([0.2, 0.6, -0.3], [[0.0] * 12 for _ in range(3)], [0.1] * 6, entities=entities)
+    assert 0 <= out["action"] < 3
+    assert out["hold_ticks"] in HOLD_BUCKETS
+    adv, ret = compute_gae([0.05, 0.05, -1.0], [0.2, 0.1, -0.1], [False, False, True])
+    assert adv.shape == (3,) and adv[2] < 0.0 and ret.shape == (3,)

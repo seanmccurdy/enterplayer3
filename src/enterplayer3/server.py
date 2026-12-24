@@ -23,6 +23,7 @@ from typing import Any
 import numpy as np
 
 from enterplayer3.arch.gsa_moe import EXP_HIDDEN, GRU_DIM, GSAMoEAgent, load_weights, softmax, symlog
+from enterplayer3.arch.gsa_moe_v5 import GSAMoEV5Agent, compute_gae, init_v5_weights
 from enterplayer3.games.common import build_action_menu
 
 
@@ -66,17 +67,13 @@ def _forward_feats(menu: np.ndarray, ctx6: np.ndarray, h: np.ndarray, w: dict[st
 
 class _Session:
     def __init__(self, weights: dict[str, np.ndarray], preset: str, live_learn: bool) -> None:
-        self.anchor = {k: v.copy() for k, v in weights.items()}
-        self.w = {k: v.copy() for k, v in weights.items()}
+        v5_base = init_v5_weights(preset) if "ent_wq" not in weights else weights
+        for k, v in weights.items():
+            v5_base[k] = v.copy()
+        self.anchor = {k: v.copy() for k, v in v5_base.items()}
+        self.w = {k: v.copy() for k, v in v5_base.items()}
         self.live_learn = live_learn
-        self.agent = GSAMoEAgent(
-            self.w,
-            use_gumbel=(preset == "flagship"),
-            use_attn=True,
-            use_symlog=True,
-            sparse_top2=True,
-            gumbel_noise=0.22 if live_learn else 0.0,
-        )
+        self.agent = GSAMoEV5Agent(self.w, gumbel_noise=0.22 if live_learn else 0.0)
         self.trace: list[dict] = []
         self.episode: int = 0
         self.baseline: float = 0.0
@@ -104,13 +101,19 @@ class InferenceHub:
         bases = [float(x) for x in payload["bases"]]
         extras = [[float(v) for v in row] for row in payload["extras"]]
         ctx6 = [float(x) for x in payload["ctx6"]]
+        entities = payload.get("entities")
+        step_r = float(payload.get("step_reward", 0.0))
         t0 = time.perf_counter()
         with self._lock:
             sess = self._get(sid)
             h_before = sess.agent.h.copy()
-            chosen, probs, val = sess.agent.choose(bases, extras, ctx6, reply_fn=None)
+            out = sess.agent.choose(bases, extras, ctx6, entities=entities, reply_fn=None)
+            chosen, probs, val = out["action"], out["probs"], out["value"]
             if sess.live_learn:
-                sess.trace.append({"bases": bases, "extras": extras, "ctx6": ctx6, "h": h_before, "action": int(chosen)})
+                sess.trace.append({
+                    "bases": bases, "extras": extras, "ctx6": ctx6, "h": h_before,
+                    "action": int(chosen), "value": float(val), "step_r": step_r,
+                })
                 if len(sess.trace) > 256:
                     sess.trace = sess.trace[-256:]
             ep = sess.episode
@@ -118,6 +121,7 @@ class InferenceHub:
         return {
             "session_id": sid,
             "action": int(chosen),
+            "hold_ticks": int(out["hold_ticks"]),
             "probs": [round(float(x), 5) for x in probs],
             "value": round(float(val), 5),
             "latency_ms": round(ms, 3),
@@ -141,15 +145,20 @@ class InferenceHub:
             if sess.live_learn and sess.trace:
                 from enterplayer3.trainer import distill_v4b
                 recent = sess.trace[-96:]
+                # Per-step GAE using V5's own DreamerV3 symlog distributional value head V(s_t)
+                step_rs = [float(r.get("step_r", 0.0)) for r in recent]
+                step_rs[-1] += reward
+                vals = [float(r.get("value", 0.0)) for r in recent]
+                dones = [False] * (len(recent) - 1) + [done]
+                gae_adv, _ = compute_gae(step_rs, vals, dones)
                 steps = []
-                for rec in recent:
+                for idx_r, rec in enumerate(recent):
                     bases = np.asarray(rec["bases"], dtype=np.float64)
-                    # Build improved target distribution: reinforce winning actions or steer away from fatal last-12 steps
                     menu = build_action_menu(rec["bases"], rec["extras"], rec["ctx6"])
                     probs = softmax(bases, temp=1.0)
                     pi = probs.copy()
                     a = int(rec["action"])
-                    if adv >= 0.0:
+                    if gae_adv[idx_r] >= 0.0:
                         pi = 0.55 * probs + 0.45 * np.eye(len(bases))[a]
                     else:
                         pi[a] *= 0.25
