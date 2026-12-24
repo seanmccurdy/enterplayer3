@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.3.0] — 2026-12-23
+
+### Added
+- **Local HTTP/JSON Inference Server (`p3 serve`, `src/enterplayer3/server.py`)**: Zero-dependency multi-session server (`POST /choose`, `POST /reset`, `GET /health`) so JS/Three.js, TypeScript, Godot, Unity, or Rust game repos can call `V4b GSA-MoE` in `<2 ms` without Python glue.
+- **CPU-Only On-Device Trainer (`src/enterplayer3/trainer.py`)**: Antithetic Natural Evolution Strategies (`train_es`) with `reset_head=True` to adapt `V4b GSA-MoE` to any new game from scratch using only NumPy.
+- **End-to-End Real-Time 3v3 Arena Proof (`examples/arena_3v3/`)**: Open-code 3v3 real-time moon-slam arena + JS client example (`js_client_example.js`) demonstrating `0.0% → 43.8%` (`17–1–22`) across 40 paired full matches against built-in 3v3 heuristic bots at `2.29 ms` p95/tick with zero hand-coded strategy rules.
+- **Honest Scope Update**: Reframed README & Agent Skill around plugging EnterPlayer3 directly into your own game repo's source code; marked black-box `p3 play-url` vision mode as experimental.
+
 ## [v0.2.0] — 2026-12-23
 
 ### Added

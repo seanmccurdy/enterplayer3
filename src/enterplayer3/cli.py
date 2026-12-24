@@ -11,6 +11,7 @@ from enterplayer3.audit import run_benchmark_audit
 from enterplayer3.browser_bridge import play_browser_game
 from enterplayer3.games import GAMES
 from enterplayer3.mcp_server import run_stdio_mcp
+from enterplayer3.server import serve_forever
 
 ADAPTER_TEMPLATE = '''"""Game adapter template for `{game_name}` -> Playlab V4b GSA-MoE."""
 from __future__ import annotations
@@ -83,6 +84,11 @@ def main(argv: list[str] | None = None) -> int:
     p_play.add_argument("--no-auto-play", action="store_true", help="Do not auto-click Play/Start buttons")
     p_play.add_argument("--screenshot", default=None, help="Optional path to save an end-of-run screenshot")
 
+    p_serve = sub.add_parser("serve", help="Run local HTTP/JSON inference server for JS/Three.js, Godot, Unity, or Rust games")
+    p_serve.add_argument("--host", default="127.0.0.1")
+    p_serve.add_argument("--port", type=int, default=7337)
+    p_serve.add_argument("--weights", default="flagship", help="Preset ('flagship'|'soup') or path to custom .npz checkpoint")
+
     sub.add_parser("setup", help="Print ready-to-paste MCP & Agent Skill setup for Claude Code, Cursor, Antigravity, and Codex")
     sub.add_parser("mcp", help="Start the stdio MCP server for AI coding agents")
 
@@ -116,6 +122,9 @@ def main(argv: list[str] | None = None) -> int:
             screenshot_out=args.screenshot,
         )
         print(json.dumps(res, indent=2))
+        return 0
+    if args.cmd == "serve":
+        serve_forever(host=args.host, port=args.port, preset_or_path=args.weights)
         return 0
     if args.cmd == "setup":
         cfg = {

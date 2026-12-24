@@ -76,8 +76,11 @@ p3 audit --agents baseline gsa-moe gsa-moe-soup
 # Scaffold a new adapter for YOUR game in ~30 lines
 p3 onboard connect4
 
-# Drop EnterPlayer3 into a live real-time browser game (requires pip install "enterplayer3[browser]")
-p3 play-url https://hazy-urchin-75d5.here.now/ --seconds 15 --hz 8 --headed
+# Start the local HTTP/JSON inference server for JS/Three.js, Godot, Unity, or Rust games (<2 ms/call)
+p3 serve --port 7337 --weights flagship
+
+# Run the end-to-end 3v3 real-time arena training & win-rate proof (pure NumPy, CPU-only)
+PYTHONPATH=src:. python examples/arena_3v3/train_and_prove.py
 ```
 
 ---
@@ -154,7 +157,18 @@ $ p3 audit --agents baseline gsa-moe gsa-moe-soup
 - `gsa-moe` (single checkpoint): **41.7%** vs. C++17 D6 Boss
 - `gsa-moe-soup` (2-way model soup): **54.2%** vs. C++17 D6 Boss *(outright winning score)*
 
-### Showcase 3: Onboarding Any New Game in ~30 Lines
+### Showcase 3: Repo-Native 3v3 Real-Time Arena Adaptation (`0.0% → 43.8%` on CPU)
+
+Instead of brittle browser screenshot scraping, plug EnterPlayer3 directly into **your own game repo's code** (Python directly, or JS/Three.js/Godot/Unity via `p3 serve` + [`examples/arena_3v3/js_client_example.js`](examples/arena_3v3/js_client_example.js)):
+
+```bash
+$ PYTHONPATH=src:. python examples/arena_3v3/train_and_prove.py
+```
+
+- **Zero-shot (before adaptation, zero hand-coded strategy rules)**: `0.0%` (`0–0–40`) vs. built-in 3v3 arena heuristic bots
+- **After `train_es` (180 episodes, pure NumPy on CPU)**: **`43.8%` (`17–1–22`)** across 40 side-swapped full 3-slam matches at **`2.29 ms` p95 per tick**
+
+### Showcase 4: Onboarding Any New Game in ~30 Lines
 
 ```bash
 $ p3 onboard my_card_game
@@ -199,7 +213,7 @@ Evaluated across a 110-round, 10-game cross-game campaign (59 full-coverage play
 ### Honest Remaining Limitations
 - **Superhuman External Engines**: On Chess (`SF19 L20`, 2108) and Go 9×9 (`KataGo 8-visits`, 2620), a compact `<100 ms` CPU-only unified network remains `−267` and `−724` Elo behind specialized grandmaster engines (and `−57` Elo behind `Foul Play 100 ms` in Pokémon Showdown).
 - **Hanabi Ceiling**: Reactive move scoring reaches `~16.4–16.95 / 25`; reaching `23–24 / 25` requires explicit public-belief-state / convention learning.
-- **Real-Time Browser Games (`v0.2.0`)**: `p3 play-url` and the `play_browser_game` MCP tool support live HTML5/Three.js games via model-free reactive inference (`reply_fn=None`, `<1 ms` policy latency), black-box `<canvas>` vision, or the 10-line `window.__enterplayer3__` SDK hook — see [docs/BROWSER_GAMES.md](docs/BROWSER_GAMES.md). Black-box vision is an exploratory baseline; strong mastery of complex 3D games still requires online RL or structured state via `window.__enterplayer3__`.
+- **Real-Time Browser Vision (`p3 play-url`, Experimental)**: Best used with the 10-line `window.__enterplayer3__` SDK hook in your own web game repo (or `p3 serve` from JS/Three.js). Black-box CDP screenshot mode on heavy 3D WebGL sites runs at `~0.5–1 Hz` and is experimental — for real strength on your own game, wire EnterPlayer3 into your game's source code directly (see [`examples/arena_3v3/`](examples/arena_3v3/) and [docs/BROWSER_GAMES.md](docs/BROWSER_GAMES.md)).
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/ABLATIONS.md](docs/ABLATIONS.md) for the full technical write-up.
 

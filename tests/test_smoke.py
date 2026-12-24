@@ -61,3 +61,23 @@ def test_reactive_vision_mode():
 def test_scaffold_adapter(tmp_path):
     p = scaffold_game_adapter("Connect-4", str(tmp_path))
     assert p.endswith("adapter_connect_4.py")
+
+
+def test_http_inference_hub_and_es_trainer():
+    from enterplayer3.server import InferenceHub
+    from enterplayer3.trainer import train_es
+
+    hub = InferenceHub("flagship")
+    body = hub.choose({
+        "session_id": "hero_0",
+        "bases": [0.1, 0.4, -0.2],
+        "extras": [[0.0] * 12 for _ in range(3)],
+        "ctx6": [0.1, 0.2, 0.0, 0.5, 0.0, 0.0],
+    })
+    assert 0 <= body["action"] < 3
+    assert body["latency_ms"] >= 0.0
+    assert hub.reset("hero_0")["reset"] is True
+
+    # Tiny 2-generation ES smoke test
+    w, stats = train_es(lambda _w, _s: float(np.tanh(_w["w_lin"][0])), generations=2, pop_pairs=2, seed=7)
+    assert "w_pol" in w and stats["episodes"] == 8

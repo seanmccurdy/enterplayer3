@@ -42,10 +42,11 @@ Edit the generated `adapter_my_game.py` to implement:
 - `ctx6`: 6 global game-state scalars (turn progress, score/resource diff, phase flags)
 - `reply_fn(idx, sim_i) -> float`: shallow lookahead/rollout value in `[-1, 1]`
 
-### 5. Drop Into a Live Real-Time Browser Game (`v0.2.0`)
-```bash
-p3 play-url https://hazy-urchin-75d5.here.now/ --seconds 15 --hz 8 --headed
-```
+### 5. Plug Into Any User's Game Repo (JS/Three.js, Godot, Unity, Rust, Python) (`v0.3.0`)
+1. Read the game's source code to identify state variables, legal actions, and win condition.
+2. For Python games: wire an adapter (`p3 onboard my_game`) and adapt weights with `enterplayer3.trainer.train_es`.
+3. For JS/Three.js, Godot, Unity, or C++ games: start `p3 serve --port 7337 --weights flagship` and call `POST http://127.0.0.1:7337/choose` directly from the game loop (see `examples/arena_3v3/js_client_example.js`).
+4. Verify with paired full-match win rate and `p95` tick latency (see `examples/arena_3v3/train_and_prove.py`).
 
 ### 6. MCP Tools (when connected via `enterplayer3-mcp`)
 - `list_games` — enumerate bundled games
