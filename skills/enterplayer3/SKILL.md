@@ -1,6 +1,6 @@
 ---
 name: enterplayer3
-description: Onboard any game into EnterPlayer3's 122 KB unified V4b GSA-MoE architecture, run side-swapped paired matches, audit objective strength against external bosses, and drive the local enterplayer3 MCP server.
+description: Onboard any game into EnterPlayer3's lightweight unified V4b GSA-MoE architecture, run side-swapped paired matches, audit objective strength against external bosses, and drive the local enterplayer3 MCP server.
 ---
 
 # EnterPlayer3 — Agent Playbook

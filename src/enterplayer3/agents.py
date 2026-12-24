@@ -11,12 +11,12 @@ AGENT_CATALOG = {
     "gsa-moe": {
         "kind": "unified_v4b",
         "source_id": "Sol110C",
-        "description": "Flagship V4b GSA-MoE: Fixed-Gumbel Sequential Halving + Action-Set Attention + Symlog Distributional Critic + Top-2 Sparse MoE + BPTT GRU (122 KB, #1 Overall 1659.5, 85.9 ms peak p95).",
+        "description": "Flagship V4b GSA-MoE: Fixed-Gumbel Sequential Halving + Action-Set Attention + Symlog Distributional Critic + Top-2 Sparse MoE + BPTT GRU (#1 Overall 1659.5, 85.9 ms peak p95).",
     },
     "gsa-moe-soup": {
         "kind": "unified_v4b",
         "source_id": "Sol110D",
-        "description": "Tactical 2-Way Model Soup V4b GSA-MoE + PUCT (123 KB, #2 Overall 1658.9, #1 Go 1896, #1 Battlesnake 1715, 54.2% vs C++17 D6 Othello Boss).",
+        "description": "Tactical 2-Way Model Soup V4b GSA-MoE + PUCT (#2 Overall 1658.9, #1 Go 1896, #1 Battlesnake 1715, 54.2% vs C++17 D6 Othello Boss).",
     },
     "baseline": {
         "kind": "heuristic",

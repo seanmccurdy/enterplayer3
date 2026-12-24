@@ -2,12 +2,12 @@
 
 # EnterPlayer3
 
-### Drop a 122 KB unified AI into any game.
+### Drop a lightweight unified AI into any game.
 
 *One game-agnostic neural-search brain (`V4b GSA-MoE`), local CLI (`p3`), zero-dependency MCP server, and Agent Skill — CPU-only, `<90 ms` p95, zero game-specific logic in the core.*
 
 [![Release](https://img.shields.io/github/v/release/seanmccurdy/enterplayer3?style=flat-square&color=f97316)](https://github.com/seanmccurdy/enterplayer3/releases)
-[![Weights: 122 KB](https://img.shields.io/badge/weights-122%20KB-8b5cf6?style=flat-square)](#curated-shipped-roster-245-kb-total-weights)
+[![CPU-Friendly](https://img.shields.io/badge/inference-CPU--only%20%3C100ms-8b5cf6?style=flat-square)](#curated-shipped-roster)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab?style=flat-square)](pyproject.toml)
 [![MCP Ready](https://img.shields.io/badge/MCP-stdio%20server-10b981?style=flat-square)](#agent-skill--mcp)
@@ -23,7 +23,7 @@
 
 Most game-playing AIs are either **single-game specialists** (Stockfish, KataGo) or **heavyweight GPU research stacks**. **EnterPlayer3** takes a different approach:
 
-- **One unchanged 122 KB architecture (`V4b GSA-MoE`)** plays radically different game genres — deterministic perfect-info, imperfect-info/bluffing, stochastic dice, multi-turn resource planning, simultaneous spatial grids, and pure cooperative games — using **zero game names or game-specific branches** in the core.
+- **One unchanged, lightweight architecture (`V4b GSA-MoE`)** plays radically different game genres — deterministic perfect-info, imperfect-info/bluffing, stochastic dice, multi-turn resource planning, simultaneous spatial grids, and pure cooperative games — using **zero game names or game-specific branches** in the core.
 - **CPU-only, `<100 ms` p95**: Pure NumPy inference + optional 4.6 KB auto-compiling C++17 bitboard accelerator (with pure-Python fallback). No PyTorch, no GPU, no cloud API keys.
 - **Built for both humans and AI coding agents**: Ships with a fast CLI (`enterplayer3` / `p3`), a zero-dependency stdio **MCP server** (`enterplayer3-mcp`), and a native **Agent Skill** ([`skills/enterplayer3/SKILL.md`](skills/enterplayer3/SKILL.md)) so Claude Code, Cursor, Antigravity, or Codex can onboard new games, run side-swapped paired matches, and audit objective strength locally.
 
@@ -147,8 +147,8 @@ $ p3 audit --agents baseline gsa-moe gsa-moe-soup
 ```
 
 - `baseline` (`oth_alphabeta`): **0.0%** vs. C++17 D6 Boss
-- `gsa-moe` (`122 KB` single checkpoint): **41.7%** vs. C++17 D6 Boss
-- `gsa-moe-soup` (`123 KB` 2-way model soup): **54.2%** vs. C++17 D6 Boss *(outright winning score)*
+- `gsa-moe` (single checkpoint): **41.7%** vs. C++17 D6 Boss
+- `gsa-moe-soup` (2-way model soup): **54.2%** vs. C++17 D6 Boss *(outright winning score)*
 
 ### Showcase 3: Onboarding Any New Game in ~30 Lines
 
@@ -163,21 +163,21 @@ Implement just 3 lightweight hooks (`bases`, `extras[12]`, `ctx6[6]`, and `reply
 
 ## How It Can Be Used
 
-1. **Drop-in AI Opponent for Indie & Homebrew Games**: Plug `gsa-moe` into any turn-based, card, tactics, or grid game with a single Python adapter — `<100 ms` per turn on CPU, `122 KB` weights.
+1. **Drop-in AI Opponent for Indie & Homebrew Games**: Plug `gsa-moe` into any turn-based, card, tactics, or grid game with a single Python adapter — `<100 ms` per turn on CPU with compact, self-contained weights.
 2. **Coding-Agent Playtesting & Hill-Climbing**: Connect `enterplayer3-mcp` + `skills/enterplayer3/SKILL.md` to Claude Code, Cursor, or Antigravity so your agent can build a game, generate an adapter, run paired matches, and verify win rates and latency automatically.
 3. **Zero-Bloat Multi-Game Benchmark Harness**: Test your own search/RL bots against `gsa-moe`, `gsa-moe-soup`, and built-in heuristics across 6 distinct genres in seconds.
 4. **Compact RL / Search Architecture Research**: Study how Gumbel Sequential Halving, Action-Set Self-Attention, DreamerV3 `symlog` distributional critics, and Sparse MoE interact without needing a GPU cluster.
 
 ---
 
-## Curated Shipped Roster (`245 KB` Total Weights)
+## Curated Shipped Roster
 
-| Agent | Weights | Architecture | 10-Game Mean Elo | Peak p95 | Role |
-|:---|---:|:---|---:|---:|:---|
-| **`gsa-moe`** *(flagship)* | 122 KB | **V4b Fixed-Gumbel + Action-Set Attention + `symlog` Two-Hot + Top-2 MoE + BPTT GRU** | **1659.5** (`#1`) | **85.9 ms** | Default single-checkpoint generalist |
-| **`gsa-moe-soup`** | 123 KB | **V4b 2-Way Model Soup + PUCT** | **1658.9** (`#2`) | 105.5 ms | Tactical/spatial specialist (`54.2%` vs. C++ D6 Boss) |
-| **`baseline`** | 0 KB | Built-in per-game heuristics (`oth_alphabeta`, `hn_smartbot`, `bg_prime`, `bs_voronoi`, `sp_planner`, `Gw_Tempo`) | — | <25 ms | Zero-weight floor |
-| **`random`** | 0 KB | Uniform random legal-move player | — | <1 ms | Sanity baseline |
+| Agent | Architecture | 10-Game Mean Elo | Peak p95 | Role |
+|:---|:---|---:|---:|:---|
+| **`gsa-moe`** *(flagship)* | **V4b Fixed-Gumbel + Action-Set Attention + `symlog` Two-Hot + Top-2 MoE + BPTT GRU** | **1659.5** (`#1`) | **85.9 ms** | Default single-checkpoint generalist |
+| **`gsa-moe-soup`** | **V4b 2-Way Model Soup + PUCT** | **1658.9** (`#2`) | 105.5 ms | Tactical/spatial specialist (`54.2%` vs. C++ D6 Boss) |
+| **`baseline`** | Built-in per-game heuristics (`oth_alphabeta`, `hn_smartbot`, `bg_prime`, `bs_voronoi`, `sp_planner`, `Gw_Tempo`) | — | <25 ms | Zero-weight floor |
+| **`random`** | Uniform random legal-move player | — | <1 ms | Sanity baseline |
 
 ---
 

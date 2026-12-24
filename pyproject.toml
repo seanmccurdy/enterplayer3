@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "enterplayer3"
 version = "0.1.0"
-description = "EnterPlayer3 — Drop a 122 KB unified game-agnostic AI (V4b GSA-MoE, CPU-only <100 ms p95) into any game via CLI or MCP."
+description = "EnterPlayer3 — Drop a lightweight unified game-agnostic AI (V4b GSA-MoE, CPU-only <100 ms p95) into any game via CLI or MCP."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"

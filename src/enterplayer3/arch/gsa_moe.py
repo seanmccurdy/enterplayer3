@@ -1,4 +1,4 @@
-"""V4b GSA-MoE: Single Modular Game-Agnostic Architecture (CPU-only, <100 ms p95, ~122 KB weights).
+"""V4b GSA-MoE: Single Modular Game-Agnostic Architecture (CPU-only, <100 ms p95, compact weights).
 
 Zero game names or game-specific branches anywhere in this module:
 - Module 1: 16-unit GRU History Encoder (trained via Truncated BPTT + aux next-context prediction).
