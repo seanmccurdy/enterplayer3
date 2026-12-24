@@ -12,6 +12,7 @@ from enterplayer3.browser_bridge import play_browser_game
 from enterplayer3.games import GAMES
 from enterplayer3.mcp_server import run_stdio_mcp
 from enterplayer3.server import serve_forever
+from enterplayer3.trainer import train_v4b_game
 
 ADAPTER_TEMPLATE = '''"""Game adapter template for `{game_name}` -> Playlab V4b GSA-MoE."""
 from __future__ import annotations
@@ -91,6 +92,13 @@ def main(argv: list[str] | None = None) -> int:
     p_serve.add_argument("--live-learn", action="store_true", help="Enable real-time online policy updates via POST /feedback")
     p_serve.add_argument("--lr", type=float, default=0.03, help="Online learning rate when --live-learn is enabled")
 
+    p_train = sub.add_parser("train", help="Run full end-to-end V4b GSA-MoE training (Gumbel traces + BPTT GRU + Attn + MoE + Symlog Two-Hot)")
+    p_train.add_argument("game", choices=sorted(GAMES))
+    p_train.add_argument("--games", type=int, default=8, help="Number of search-improved rollout games to collect")
+    p_train.add_argument("--epochs", type=int, default=10, help="Number of end-to-end BPTT distillation epochs")
+    p_train.add_argument("--preset", choices=["flagship", "soup"], default="flagship")
+    p_train.add_argument("--out", default="v4b_trained.npz", help="Output .npz checkpoint path")
+
     sub.add_parser("setup", help="Print ready-to-paste MCP & Agent Skill setup for Claude Code, Cursor, Antigravity, and Codex")
     sub.add_parser("mcp", help="Start the stdio MCP server for AI coding agents")
 
@@ -127,6 +135,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.cmd == "serve":
         serve_forever(host=args.host, port=args.port, preset_or_path=args.weights, live_learn=args.live_learn, lr=args.lr)
+        return 0
+    if args.cmd == "train":
+        _, stats = train_v4b_game(args.game, games=args.games, epochs=args.epochs, preset=args.preset, out_path=args.out)
+        print(json.dumps(stats, indent=2))
         return 0
     if args.cmd == "setup":
         cfg = {

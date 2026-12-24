@@ -84,3 +84,14 @@ def test_http_inference_hub_and_es_trainer():
     # Tiny 2-generation ES smoke test
     w, stats = train_es(lambda _w, _s: float(np.tanh(_w["w_lin"][0])), generations=2, pop_pairs=2, seed=7)
     assert "w_pol" in w and stats["episodes"] == 8
+
+
+def test_full_v4b_end_to_end_training(tmp_path):
+    from enterplayer3.trainer import train_v4b_game
+
+    out_npz = tmp_path / "battlesnake_v4b.npz"
+    w, stats = train_v4b_game("battlesnake", games=2, epochs=2, budget_ms=6.0, out_path=out_npz, seed=99)
+    assert out_npz.exists()
+    assert stats["method"] == "v4b_end_to_end_bptt"
+    assert stats["episodes"] == 2 and stats["steps"] > 0
+    assert "att_wq" in w and "gru_wz" in w and "w_vdist" in w

@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.4.0] — 2026-12-24
+
+### Added
+- **Full End-to-End V4b `GSA-MoE` Trainer (`p3 train`, `distill_v4b`, `train_v4b_game`)**: Ported the exact cross-game training methodology that produced `#1 Sol110C` across 10 games directly into `enterplayer3` — search-improved Fixed-Gumbel trace collection (`π_search`), `KL(π_search || P_net)` policy distillation, DreamerV3 `symlog` + 21-bin Two-Hot distributional critic cross-entropy on `TD(λ)` outcomes, Top-2 Sparse 4-Expert MoE + Router backprop, Action-Set Self-Attention backprop, 4-step Truncated BPTT GRU + Aux Next-Context prediction, and anchor regularization (100% pure NumPy, zero PyTorch/GPU).
+- **Live Learning Mode (`p3 serve --live-learn` + `POST /feedback`)**: Real-time online policy updates with exponential recency weighting for games without an offline fast-forward simulator.
+
 ## [v0.3.0] — 2026-12-23
 
 ### Added

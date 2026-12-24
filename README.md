@@ -76,11 +76,11 @@ p3 audit --agents baseline gsa-moe gsa-moe-soup
 # Scaffold a new adapter for YOUR game in ~30 lines
 p3 onboard connect4
 
-# Start the local HTTP/JSON inference server for JS/Three.js, Godot, Unity, or Rust games (<2 ms/call)
-p3 serve --port 7337 --weights flagship
+# Train V4b GSA-MoE end-to-end (Gumbel traces + BPTT GRU + Attention + MoE + Symlog Two-Hot) on any game
+p3 train battlesnake --games 12 --epochs 10 --out battlesnake_v4b.npz
 
-# Run the end-to-end 3v3 real-time arena training & win-rate proof (pure NumPy, CPU-only)
-PYTHONPATH=src:. python examples/arena_3v3/train_and_prove.py
+# Start the local HTTP/JSON inference & live-learning server for JS/Three.js, Godot, Unity, or Rust games (<2 ms/call)
+p3 serve --port 7337 --weights flagship --live-learn
 ```
 
 ---

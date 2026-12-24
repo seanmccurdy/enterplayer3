@@ -45,13 +45,62 @@ def symexp(x: np.ndarray | float) -> np.ndarray | float:
     return np.sign(x) * np.expm1(np.abs(x))
 
 
-def gru_forward(h_prev: np.ndarray, ctx6: np.ndarray, w: dict[str, np.ndarray]) -> np.ndarray:
+def two_hot_encode(y: float) -> np.ndarray:
+    """DreamerV3 two-hot encoding of scalar symlog target `y` onto `BIN_CENTERS`."""
+    yc = float(np.clip(y, BIN_CENTERS[0], BIN_CENTERS[-1]))
+    hi = int(np.searchsorted(BIN_CENTERS, yc, side="right"))
+    hi = min(max(hi, 1), NUM_BINS - 1)
+    lo = hi - 1
+    w_hi = (yc - BIN_CENTERS[lo]) / max(1e-8, BIN_CENTERS[hi] - BIN_CENTERS[lo])
+    out = np.zeros(NUM_BINS, dtype=np.float64)
+    out[lo] = 1.0 - w_hi
+    out[hi] = w_hi
+    return out
+
+
+def gru_forward_with_cache(h_prev: np.ndarray, ctx6: np.ndarray, w: dict[str, np.ndarray]) -> tuple[np.ndarray, dict]:
     xh = np.concatenate([ctx6, h_prev])
     z = _sigmoid(xh @ w["gru_wz"] + w["gru_bz"])
     r = _sigmoid(xh @ w["gru_wr"] + w["gru_br"])
     xr = np.concatenate([ctx6, r * h_prev])
     h_tilde = np.tanh(xr @ w["gru_wh"] + w["gru_bh"])
-    return (1.0 - z) * h_prev + z * h_tilde
+    h_next = (1.0 - z) * h_prev + z * h_tilde
+    aux_pred = np.tanh(h_next @ w["aux_w"] + w["aux_b"])
+    return h_next, {
+        "h_prev": h_prev, "ctx6": ctx6, "xh": xh, "xr": xr,
+        "z": z, "r": r, "h_tilde": h_tilde, "h_next": h_next, "aux_pred": aux_pred,
+    }
+
+
+def gru_backward(dh_next: np.ndarray, gcache: dict, w: dict[str, np.ndarray], d_aux: np.ndarray | None = None) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """Exact single-step GRU backprop for Truncated BPTT."""
+    grads: dict[str, np.ndarray] = {}
+    dh = dh_next.copy()
+    if d_aux is not None:
+        aux_p = gcache["aux_pred"]
+        d_pre = d_aux * (1.0 - aux_p * aux_p)
+        grads["aux_w"] = np.outer(gcache["h_next"], d_pre)
+        grads["aux_b"] = d_pre
+        dh = dh + w["aux_w"] @ d_pre
+    z, r, h_prev, h_tilde = gcache["z"], gcache["r"], gcache["h_prev"], gcache["h_tilde"]
+    dz = dh * (h_tilde - h_prev) * z * (1.0 - z)
+    dh_tilde = dh * z * (1.0 - h_tilde * h_tilde)
+    dxr = dh_tilde @ w["gru_wh"].T
+    dr = dxr[CTX_DIM:] * h_prev * r * (1.0 - r)
+    dxh = dz @ w["gru_wz"].T + dr @ w["gru_wr"].T
+    grads["gru_wz"] = np.outer(gcache["xh"], dz)
+    grads["gru_bz"] = dz
+    grads["gru_wr"] = np.outer(gcache["xh"], dr)
+    grads["gru_br"] = dr
+    grads["gru_wh"] = np.outer(gcache["xr"], dh_tilde)
+    grads["gru_bh"] = dh_tilde
+    dh_prev = dh * (1.0 - z) + dxh[CTX_DIM:] + dxr[CTX_DIM:] * r
+    return dh_prev, grads
+
+
+def gru_forward(h_prev: np.ndarray, ctx6: np.ndarray, w: dict[str, np.ndarray]) -> np.ndarray:
+    h_next, _ = gru_forward_with_cache(h_prev, ctx6, w)
+    return h_next
 
 
 def init_weights(seed: int = 110) -> dict[str, np.ndarray]:
@@ -93,7 +142,7 @@ def load_weights(preset: str = "flagship") -> dict[str, np.ndarray]:
         return {k: np.asarray(data[k], dtype=np.float64) for k in data.files}
 
 
-def forward_gsa_moe(
+def forward_gsa_moe_with_cache(
     menu: np.ndarray,
     ctx6: np.ndarray,
     h: np.ndarray,
@@ -101,8 +150,8 @@ def forward_gsa_moe(
     use_attn: bool = True,
     use_symlog: bool = True,
     sparse_top2: bool = True,
-) -> tuple[np.ndarray, float, float]:
-    """Forward pass returning (policy_residual[K], expected_value, value_std)."""
+):
+    """Full forward pass returning (pol_logits, expected_val, val_std, v_probs, cache) for backprop."""
     k = menu.shape[0]
     m_in = symlog(menu) if use_symlog else menu
     h_rep = np.broadcast_to(h, (k, GRU_DIM))
@@ -118,8 +167,10 @@ def forward_gsa_moe(
         scores -= scores.max(axis=1, keepdims=True)
         att = np.exp(np.clip(scores, -20.0, 0.0))
         att /= att.sum(axis=1, keepdims=True)
-        x_att = xn + 0.35 * np.tanh((att @ v) @ w["att_wo"])
+        att_ctx = att @ v
+        x_att = xn + 0.35 * np.tanh(att_ctx @ w["att_wo"])
     else:
+        q = kk = v = att = att_ctx = None
         x_att = xn
 
     gate_in = np.concatenate([symlog(ctx6) if use_symlog else ctx6, h])
@@ -128,10 +179,13 @@ def forward_gsa_moe(
     g_norm = float(sum(gates[e] for e in active_e))
 
     a2_mix = np.zeros((k, EXP_HIDDEN), dtype=np.float64)
+    exp_caches: list = [None] * NUM_EXPERTS
     for e in active_e:
         a1 = np.tanh(x_att @ w[f"ew1_{e}"] + w[f"eb1_{e}"])
-        a2 = np.tanh(a1 @ w[f"ew2_{e}"] + w[f"eb2_{e}"]) + 0.5 * a1
+        t2 = np.tanh(a1 @ w[f"ew2_{e}"] + w[f"eb2_{e}"])
+        a2 = t2 + 0.5 * a1
         a2_mix += (gates[e] / max(1e-6, g_norm)) * a2
+        exp_caches[e] = (a1, t2, a2)
 
     pol_logits = a2_mix @ w["w_pol"] + m_in @ w["w_lin"]
     pooled = 0.6 * a2_mix.max(axis=0) + 0.4 * a2_mix.mean(axis=0)
@@ -139,7 +193,30 @@ def forward_gsa_moe(
     ev_sym = float(np.dot(v_probs, BIN_CENTERS))
     var_sym = float(np.dot(v_probs, (BIN_CENTERS - ev_sym) ** 2))
     val = float(np.clip(symexp(ev_sym) if use_symlog else ev_sym, -1.0, 1.0))
-    return pol_logits, val, math.sqrt(max(0.0, var_sym))
+    cache = {
+        "m_in": m_in, "xn": xn, "x_att": x_att,
+        "Q": q, "K": kk, "V": v, "A": att, "att_ctx": att_ctx,
+        "gate_in": gate_in, "gates": gates, "active_e": active_e, "g_norm": g_norm,
+        "exp_caches": exp_caches, "a2_mix": a2_mix, "pooled": pooled,
+        "v_probs": v_probs, "val": val,
+    }
+    return pol_logits, val, math.sqrt(max(0.0, var_sym)), v_probs, cache
+
+
+def forward_gsa_moe(
+    menu: np.ndarray,
+    ctx6: np.ndarray,
+    h: np.ndarray,
+    w: dict[str, np.ndarray],
+    use_attn: bool = True,
+    use_symlog: bool = True,
+    sparse_top2: bool = True,
+) -> tuple[np.ndarray, float, float]:
+    """Forward pass returning (policy_residual[K], expected_value, value_std)."""
+    pol_logits, val, val_std, _, _ = forward_gsa_moe_with_cache(
+        menu, ctx6, h, w, use_attn=use_attn, use_symlog=use_symlog, sparse_top2=sparse_top2,
+    )
+    return pol_logits, val, val_std
 
 
 class GSAMoEAgent:
