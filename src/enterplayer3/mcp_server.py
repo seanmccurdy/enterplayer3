@@ -10,6 +10,7 @@ from enterplayer3.arena import run_paired_match
 from enterplayer3.audit import run_benchmark_audit
 from enterplayer3.browser_bridge import play_browser_game
 from enterplayer3.games import GAMES
+from enterplayer3.hillclimb import hillclimb_game
 
 TOOLS = [
     {
@@ -65,6 +66,21 @@ TOOLS = [
             "required": ["url"],
         },
     },
+    {
+        "name": "hillclimb_game",
+        "description": "Run the official EnterPlayer3 4-stage new-game workflow: Gen0 baseline -> offline search rollouts + hard-case oversampling -> end-to-end distill_v4b -> strict held-out checkpoint gating -> champion.npz.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "game": {"type": "string", "enum": sorted(GAMES)},
+                "rounds": {"type": "integer", "default": 2},
+                "train_games": {"type": "integer", "default": 8},
+                "eval_pairs": {"type": "integer", "default": 4},
+                "epochs": {"type": "integer", "default": 6},
+            },
+            "required": ["game"],
+        },
+    },
 ]
 
 
@@ -115,6 +131,14 @@ def handle_request(req: dict) -> dict | None:
                     hz=float(args.get("hz", 8.0)),
                     preset=str(args.get("preset", "flagship")),
                     headless=bool(args.get("headless", True)),
+                )
+            elif name == "hillclimb_game":
+                payload = hillclimb_game(
+                    args["game"],
+                    rounds=int(args.get("rounds", 2)),
+                    train_games=int(args.get("train_games", 8)),
+                    eval_pairs=int(args.get("eval_pairs", 4)),
+                    epochs=int(args.get("epochs", 6)),
                 )
             else:
                 raise ValueError(f"Unknown tool: {name}")

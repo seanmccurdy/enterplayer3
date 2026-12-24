@@ -110,3 +110,12 @@ def test_v5_entity_attention_duration_and_gae():
     assert out["hold_ticks"] in HOLD_BUCKETS
     adv, ret = compute_gae([0.05, 0.05, -1.0], [0.2, 0.1, -0.1], [False, False, True])
     assert adv.shape == (3,) and adv[2] < 0.0 and ret.shape == (3,)
+
+
+def test_hillclimb_standard_workflow(tmp_path):
+    from enterplayer3.hillclimb import hillclimb_game
+
+    rep = hillclimb_game("battlesnake", rounds=1, train_games=2, eval_pairs=1, epochs=2, budget_ms=6.0, out_dir=tmp_path)
+    assert (tmp_path / "champion.npz").exists()
+    assert (tmp_path / "hillclimb_report.json").exists()
+    assert len(rep["rounds"]) == 2  # Gen 0 + Gen 1

@@ -10,6 +10,7 @@ from enterplayer3.arena import run_paired_match
 from enterplayer3.audit import run_benchmark_audit
 from enterplayer3.browser_bridge import play_browser_game
 from enterplayer3.games import GAMES
+from enterplayer3.hillclimb import hillclimb_game
 from enterplayer3.mcp_server import run_stdio_mcp
 from enterplayer3.server import serve_forever
 from enterplayer3.trainer import train_v4b_game
@@ -99,6 +100,14 @@ def main(argv: list[str] | None = None) -> int:
     p_train.add_argument("--preset", choices=["flagship", "soup"], default="flagship")
     p_train.add_argument("--out", default="v4b_trained.npz", help="Output .npz checkpoint path")
 
+    p_hc = sub.add_parser("hillclimb", help="Standard new-game workflow: Gen0 baseline -> offline rollouts + hard-case replay -> distill_v4b -> gated champion.npz")
+    p_hc.add_argument("game", choices=sorted(GAMES))
+    p_hc.add_argument("--rounds", type=int, default=2)
+    p_hc.add_argument("--train-games", type=int, default=8)
+    p_hc.add_argument("--eval-pairs", type=int, default=4)
+    p_hc.add_argument("--epochs", type=int, default=8)
+    p_hc.add_argument("--out-dir", default=None)
+
     sub.add_parser("setup", help="Print ready-to-paste MCP & Agent Skill setup for Claude Code, Cursor, Antigravity, and Codex")
     sub.add_parser("mcp", help="Start the stdio MCP server for AI coding agents")
 
@@ -139,6 +148,17 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "train":
         _, stats = train_v4b_game(args.game, games=args.games, epochs=args.epochs, preset=args.preset, out_path=args.out)
         print(json.dumps(stats, indent=2))
+        return 0
+    if args.cmd == "hillclimb":
+        rep = hillclimb_game(
+            args.game,
+            rounds=args.rounds,
+            train_games=args.train_games,
+            eval_pairs=args.eval_pairs,
+            epochs=args.epochs,
+            out_dir=args.out_dir,
+        )
+        print(json.dumps(rep, indent=2))
         return 0
     if args.cmd == "setup":
         cfg = {

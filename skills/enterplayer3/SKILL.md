@@ -13,40 +13,22 @@ Use this skill whenever the user wants to plug a new game into **EnterPlayer3**,
 2. **Evidence over claims**: Always evaluate changes with side-swapped paired matches (`p3 match`) and, when applicable, objective external benchmarks (`p3 audit`).
 3. **Latency budget**: Keep CPU inference under `<100 ms` p95 per move.
 
-## Standard Workflow
+## Standard New-Game Workflow (Mandatory Default)
 
-### 1. Inspect Built-in Games & Agents
+Never jump straight to showing an untrained Episode-0 agent live. For **every** new game, follow the 4-stage `p3 hillclimb` loop first:
+
+1. **Read the game's source code & scaffold an adapter** (`p3 onboard my_game`): expose `bases`, `extras[12]`, `ctx6[6]`, optional `entities[M][8]`, and a shallow forward `reply_fn` / trajectory lookahead.
+2. **Play Headless First + Hill-Climb (`p3 hillclimb` / `hillclimb_custom`)**:
+   - **Gen 0 Baseline**: Measure initial performance on a fixed held-out suite and record failure seeds.
+   - **Offline Search Rollouts + Hard-Case Oversampling**: Run search rollouts (`pi_search`, `z`), oversampling the exact seeds/opponents where the current champion failed (exploiter principle).
+   - **End-to-End `distill_v4b` + Checkpoint Gating**: Train all modules (BPTT GRU, Action-Set Attention, Sparse MoE, DreamerV3 `symlog` Two-Hot Critic) and promote `Gen r -> champion.npz` **only** if it beats the previous champion on the fixed held-out suite.
+3. **Deploy the Promoted Champion (`p3 serve --weights runs/<game>/champion.npz`)**: Present the trained expert alongside its `hillclimb_report.json` (`Gen 0 -> Gen R` progression). Optional `--live-learn` can polish weights further during live play.
+
 ```bash
-p3 games
-p3 agents
+# Example on a bundled game:
+p3 hillclimb battlesnake --rounds 2 --train-games 8 --eval-pairs 4
+p3 serve --port 7337 --weights runs/battlesnake/champion.npz
 ```
-
-### 2. Run a Paired Benchmark
-```bash
-p3 match othello gsa-moe baseline --pairs 6
-p3 match battlesnake gsa-moe-soup baseline --pairs 6
-```
-
-### 3. Run the Objective Benchmark Credibility Audit
-```bash
-p3 audit --agents baseline gsa-moe gsa-moe-soup
-```
-
-### 4. Onboard Any New Game
-```bash
-p3 onboard my_game
-```
-Edit the generated `adapter_my_game.py` to implement:
-- `bases`: fast 1-ply heuristic scores per legal action
-- `extras`: 12 normalized domain features per legal action
-- `ctx6`: 6 global game-state scalars (turn progress, score/resource diff, phase flags)
-- `reply_fn(idx, sim_i) -> float`: shallow lookahead/rollout value in `[-1, 1]`
-
-### 5. Plug Into Any User's Game Repo (JS/Three.js, Godot, Unity, Rust, Python) (`v0.3.0`)
-1. Read the game's source code to identify state variables, legal actions, and win condition.
-2. For Python games: wire an adapter (`p3 onboard my_game`) and adapt weights with `enterplayer3.trainer.train_es`.
-3. For JS/Three.js, Godot, Unity, or C++ games: start `p3 serve --port 7337 --weights flagship` and call `POST http://127.0.0.1:7337/choose` directly from the game loop (see `examples/arena_3v3/js_client_example.js`).
-4. Verify with paired full-match win rate and `p95` tick latency (see `examples/arena_3v3/train_and_prove.py`).
 
 ### 6. MCP Tools (when connected via `enterplayer3-mcp`)
 - `list_games` — enumerate bundled games

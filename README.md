@@ -76,11 +76,11 @@ p3 audit --agents baseline gsa-moe gsa-moe-soup
 # Scaffold a new adapter for YOUR game in ~30 lines
 p3 onboard connect4
 
-# Train V4b GSA-MoE end-to-end (Gumbel traces + BPTT GRU + Attention + MoE + Symlog Two-Hot) on any game
-p3 train battlesnake --games 12 --epochs 10 --out battlesnake_v4b.npz
+# Standard New-Game Workflow: Gen0 baseline -> offline search rollouts + hard-case replay -> distill_v4b -> gated champion.npz
+p3 hillclimb battlesnake --rounds 2 --train-games 8 --eval-pairs 4
 
-# Start the local HTTP/JSON inference & live-learning server for JS/Three.js, Godot, Unity, or Rust games (<2 ms/call)
-p3 serve --port 7337 --weights flagship --live-learn
+# Serve the promoted champion to JS/Three.js, Godot, Unity, or Rust games (<2 ms/call)
+p3 serve --port 7337 --weights runs/battlesnake/champion.npz --live-learn
 ```
 
 ---
